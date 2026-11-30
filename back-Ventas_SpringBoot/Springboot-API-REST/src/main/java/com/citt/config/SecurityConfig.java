@@ -31,20 +31,8 @@ public class SecurityConfig {
                     "/v3/api-docs/**"
                 ).permitAll()
 
-                // Endpoints de prueba de RabbitMQ.
-                // Solo para pruebas locales; no dejar públicos en producción.
-                .requestMatchers(
-                    HttpMethod.GET,
-                    "/api/orders/status"
-                ).permitAll()
-
-                .requestMatchers(
-                    HttpMethod.POST,
-                    "/api/orders/send"
-                ).permitAll()
-
-                // Endpoint existente de mensajes.
-                .requestMatchers("/api/messages/**").permitAll()
+                // /api/orders/** y /api/messages/** ya NO son publicos: exigen JWT como el resto.
+                // Para probarlos en Swagger o Postman se envia "Authorization: Bearer <token>".
 
                 // Los demás endpoints requieren un JWT válido.
                 .anyRequest().authenticated()

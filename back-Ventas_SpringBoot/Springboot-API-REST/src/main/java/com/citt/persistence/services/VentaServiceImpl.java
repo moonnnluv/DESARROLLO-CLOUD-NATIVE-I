@@ -2,6 +2,7 @@ package com.citt.persistence.services;
 
 import com.citt.exceptions.VentaNotFoundException;
 import com.citt.messaging.kafka.VentaEventPublisher;
+import com.citt.messaging.rabbit.VentaRabbitEventPublisher;
 import com.citt.persistence.entity.Venta;
 import com.citt.persistence.repository.VentaRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,9 @@ public class VentaServiceImpl implements VentaService{
     @Autowired
     private VentaEventPublisher ventaEventPublisher;
 
+    @Autowired
+    private VentaRabbitEventPublisher ventaRabbitEventPublisher;
+
     @Override
     public List<Venta> findAllVentas() {
         return ventaRepository.findAll();
@@ -30,6 +34,8 @@ public class VentaServiceImpl implements VentaService{
         Venta ventaGuardada = ventaRepository.save(venta);
         // Notifica a Kafka que se registro una venta (no afecta el guardado si Kafka falla)
         ventaEventPublisher.publicarVentaRegistrada(ventaGuardada);
+        // Publica en RabbitMQ (exchange events.topic) el envio y la notificacion de la venta (best effort)
+        ventaRabbitEventPublisher.publicarVentaRegistrada(ventaGuardada);
         return ventaGuardada;
     }
 

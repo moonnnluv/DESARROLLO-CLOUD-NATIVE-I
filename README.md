@@ -95,6 +95,20 @@ Ventas, Despachos, RabbitAdmin y KafkaAdmin usan `spring-cloud-azure-starter-act
 
 Para comprobar la validación: `GET http://localhost:8081/api/v1/ventas` sin header `Authorization` responde **401**, y con `Authorization: Bearer <token>` válido responde **200**. Lo mismo vale para `GET http://localhost:8085/api/admin/topics`.
 
+Desde esta versión, `/api/orders/**` y `/api/messages/**` de Ventas también exigen JWT (antes eran públicos). Para probarlos en Swagger o Postman usa `Authorization: Bearer <token>`. Por eso `rabbit_tienda` ya no puede enviar órdenes sin token. Streaming sigue sin autenticación (es de laboratorio): no lo expongas a internet, déjalo accesible solo desde la propia instancia o a través del API Manager.
+
+## Base de datos en la nube (RDS)
+
+Ventas y Despachos usan **H2 en memoria por defecto** (desarrollo local, se recrea vacía en cada arranque). Para conectarlos a una base cloud (por ejemplo RDS MySQL) no se cambia el código: se definen variables de entorno antes de arrancar. La clave nunca se escribe en el repositorio.
+
+| Variable | Ventas | Despachos |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://<endpoint-rds>:3306/ventasdb?useSSL=true&serverTimezone=UTC` | `jdbc:mysql://<endpoint-rds>:3306/despachosdb?useSSL=true&serverTimezone=UTC` |
+| `DB_DRIVER` | `com.mysql.cj.jdbc.Driver` | `com.mysql.cj.jdbc.Driver` |
+| `DB_USERNAME` y `DB_PASSWORD` | usuario y clave de RDS | usuario y clave de RDS |
+
+Las bases `ventasdb` y `despachosdb` deben existir en RDS (`CREATE DATABASE ventasdb;`); Hibernate crea las tablas al arrancar (`ddl-auto=update`). El driver de MySQL ya está en el `pom.xml` de ambos servicios. Opcionalmente `H2_CONSOLE_ENABLED=false` apaga la consola H2.
+
 ## RabbitMQ
 
 ### Clúster de dos nodos
@@ -119,6 +133,21 @@ Los exchanges `orders.*` (direct) no se precargan: los declara Ventas o Despacho
 - `orders.queue`: durable, TTL de 30 s, máximo 1000 mensajes y dead letter hacia `orders.dlx` (fanout), que enruta a `orders.dlq` (TTL de 24 h).
 - Despachos consume con confirmación manual: si el procesamiento termina bien hace ACK, ante un fallo temporal reintenta una vez, y ante un fallo permanente o un reintento agotado el mensaje va a la DLQ. Un listener de la DLQ deja el registro en los logs.
 - RabbitAdmin expone `/api/admin/queues`, `/api/admin/exchanges` y `/api/admin/bindings` (POST crea y DELETE elimina). Los tipos de exchange soportados son DIRECT, FANOUT, TOPIC y HEADERS.
+
+### Eventos de venta (colas `shipments` y `notifications`)
+
+Cada venta que Ventas guarda publica dos mensajes en el exchange topic `events.topic` (`VentaRabbitEventPublisher`). Despachos los consume con confirmación manual (`EventosConsumer`):
+
+| Routing key | Binding | Cola | DLQ | Mensaje |
+|---|---|---|---|---|
+| `shipment.requested` | `shipment.*` | `shipments.queue` | `shipments.dlq` | `Envio: venta <id> \| Direccion: ... \| Monto: ...` |
+| `notification.venta` | `notification.#` | `notifications.queue` | `notifications.dlq` | `Notificacion: venta <id> registrada \| Monto: ...` |
+
+Junto con `orders.queue` (exchange direct `orders.exchange`) son las **tres colas del sistema, cada una con su DLQ**. Un mensaje con formato inválido recibe `basicNack` sin reencolar y RabbitMQ lo deriva a la DLQ; también llegan ahí los mensajes que expiran por TTL (30 s). Un listener por DLQ deja el registro en los logs (`MENSAJE EN CUARENTENA ...`).
+
+Las colas, los DLX y los bindings los crea `definitions.json`, así que levanta el clúster RabbitMQ antes de Ventas y Despachos.
+
+Para demostrar la DLQ de cada cola: en http://localhost:15672 abre **Exchanges > events.topic > Publish message**, usa la routing key `shipment.test` (o `notification.test`) y el payload `mensaje basura`. En los logs de Despachos aparece el error de formato y luego el aviso de la DLQ, y en **Queues** el mensaje pasa por `shipments.dlq` (o `notifications.dlq`).
 
 ### Limitación del clúster
 

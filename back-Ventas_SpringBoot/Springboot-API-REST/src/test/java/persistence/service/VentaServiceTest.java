@@ -1,6 +1,7 @@
 package persistence.service;
 
 import com.citt.messaging.kafka.VentaEventPublisher;
+import com.citt.messaging.rabbit.VentaRabbitEventPublisher;
 import com.citt.persistence.entity.Venta;
 import com.citt.persistence.repository.VentaRepository;
 import com.citt.persistence.services.VentaServiceImpl;
@@ -26,6 +27,9 @@ public class VentaServiceTest {
 
     @Mock
     private VentaEventPublisher ventaEventPublisher;
+
+    @Mock
+    private VentaRabbitEventPublisher ventaRabbitEventPublisher;
 
     @InjectMocks
     private VentaServiceImpl ventaService;
